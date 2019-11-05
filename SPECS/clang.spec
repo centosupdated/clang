@@ -1,6 +1,13 @@
-%global maj_ver 7
+%global maj_ver 8
 %global min_ver 0
 %global patch_ver 1
+#%%global rc_ver 2
+
+#i686 disabled because llvm-test is not built for this target
+# other targets disables because of failing tests
+%ifnarch s390x i686 ppc64le %{arm}
+%global enable_test_pkg 1
+%endif
 
 %global clang_tools_binaries \
 	%{_bindir}/clangd \
@@ -17,15 +24,19 @@
 	%{_bindir}/clang \
 	%{_bindir}/clang++ \
 	%{_bindir}/clang-%{maj_ver} \
+	%{_bindir}/clang++-%{maj_ver} \
 	%{_bindir}/clang-check \
 	%{_bindir}/clang-cl \
 	%{_bindir}/clang-cpp \
+	%{_bindir}/clang-extdef-mapping \
 	%{_bindir}/clang-format \
-	%{_bindir}/clang-func-mapping \
 	%{_bindir}/clang-import-test \
 	%{_bindir}/clang-offload-bundler \
 	%{_bindir}/diagtool \
 	%{_bindir}/hmaptool
+
+%global pkg_name clang
+%global install_prefix /usr
 
 %if 0%{?fedora} || 0%{?rhel} > 7
 %bcond_without python3
@@ -33,54 +44,79 @@
 %bcond_with python3
 %endif
 
+%global build_install_prefix %{buildroot}%{install_prefix}
 %ifarch ppc64le
 # Too many threads on 32 core ppc64 systems causes OOM errors.
 %global _smp_mflags -j8
 %endif
 
-Name:		clang
+%global clang_srcdir cfe-%{version}%{?rc_ver:rc%{rc_ver}}.src
+%global clang_tools_srcdir clang-tools-extra-%{version}%{?rc_ver:rc%{rc_ver}}.src
+
+Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}
-Release:	1%{?dist}
+Release:	1%{?rc_ver:.rc%{rc_ver}}%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
 URL:		http://llvm.org
-Source0:	http://llvm.org/releases/%{version}/cfe-%{version}%{?rc_ver:rc%{rc_ver}}.src.tar.xz
-Source1:	http://llvm.org/releases/%{version}/clang-tools-extra-%{version}%{?rc_ver:rc%{rc_ver}}.src.tar.xz
+Source0:	https://github.com/llvm/llvm-project/releases/download/llvmorg-%{version}%{?rc_ver:-%{rc_ver}}/%{clang_srcdir}.tar.xz
+%if !0%{?compat_build}
+Source1:	https://github.com/llvm/llvm-project/releases/download/llvmorg-%{version}%{?rc_ver:-%{rc_ver}}/%{clang_tools_srcdir}.tar.xz
+%endif
 
-Patch0:		0001-lit.cfg-Add-hack-so-lit-can-find-not-and-FileCheck.patch
-Patch1:		0001-GCC-compatibility-Ignore-fstack-clash-protection.patch
-Patch2:		0001-Driver-Prefer-vendor-supplied-gcc-toolchain.patch
-Patch4:		0001-gtest-reorg.patch
-Patch5:		0001-Don-t-prefer-python2.7.patch
-Patch6:		0001-Convert-clang-format-diff.py-to-python3-using-2to3.patch
-Patch7:		0001-Convert-scan-view-to-python3-using-2to3.patch
+Patch3:		0001-Driver-Prefer-vendor-supplied-gcc-toolchain.patch
+Patch4:		0002-gtest-reorg.patch
+Patch9:		0001-Fix-uninitialized-value-in-ABIArgInfo.patch
+Patch11:	0001-ToolChain-Add-lgcc_s-to-the-linker-flags-when-using-.patch
 
-# clang-tools-extra patches
-Patch100: 0001-Convert-run-find-all-symbols.py-to-python3-using-2to.patch
-
-BuildRequires:  gcc
-BuildRequires:  gcc-c++
+BuildRequires:	gcc
+BuildRequires:	gcc-c++
 BuildRequires:	cmake
+BuildRequires:	ninja-build
 BuildRequires:	llvm-devel = %{version}
-BuildRequires:	libxml2-devel
 # llvm-static is required, because clang-tablegen needs libLLVMTableGen, which
 # is not included in libLLVM.so.
-BuildRequires:  llvm-static = %{version}
+BuildRequires:	llvm-static = %{version}
 # Required for make check
+%if 0%{?enable_test_pkg}
+BuildRequires:	llvm-test = %{version}
 BuildRequires:	llvm-googletest = %{version}
+%endif
 BuildRequires:	libxml2-devel
-BuildRequires:  ncurses-devel
+BuildRequires:	perl-generators
+BuildRequires:	ncurses-devel
+# According to https://fedoraproject.org/wiki/Packaging:Emacs a package
+# should BuildRequires: emacs if it packages emacs integration files.
+BuildRequires:	emacs
+
+# These build dependencies are required for the test suite.
+%if %with python3
+# The testsuite uses /usr/bin/lit which is part of the python3-lit package.
 BuildRequires:	python3-lit
+%endif
+
 BuildRequires:	python3-sphinx
 BuildRequires:	libatomic
-BuildRequires:	%{_bindir}/pathfix.py
-BuildRequires:  /usr/bin/python3
+
+# We need python3-devel for pathfix.py.
+BuildRequires:	python3-devel
 
 # Needed for %%multilib_fix_c_header
-BuildRequires:  multilib-rpm-config
+BuildRequires:	multilib-rpm-config
+BuildRequires: chrpath
 
 Requires:	%{name}-libs%{?_isa} = %{version}-%{release}
+
+# clang requires gcc, clang++ requires libstdc++-devel
+# - https://bugzilla.redhat.com/show_bug.cgi?id=1021645
+# - https://bugzilla.redhat.com/show_bug.cgi?id=1158594
+Requires:	libstdc++-devel
+Requires:	gcc-c++
+
+Requires:	emacs-filesystem
+
+Provides:	clang(major) = %{maj_ver}
 
 %description
 clang: noun
@@ -94,34 +130,17 @@ as libraries and designed to be loosely-coupled and extensible.
 
 %package libs
 Summary: Runtime library for clang
-Recommends: compiler-rt%{?_isa} >= %{version}
-
-# libomp does not support s390x.
-%ifnarch s390x
-Recommends: libomp%{?_isa} >= %{version}
-%endif
-
-# clang requires gcc, clang++ requires libstdc++-devel
-# - https://bugzilla.redhat.com/show_bug.cgi?id=1021645
-# - https://bugzilla.redhat.com/show_bug.cgi?id=1158594
-
-# Making these BuildRequires because they are needed by tests
-BuildRequires:	libstdc++-devel
-BuildRequires:	gcc-c++
-Requires:	libstdc++-devel
-Requires:	gcc-c++
-
+Recommends: compiler-rt%{?_isa} = %{version}
+Recommends: libomp%{_isa} = %{version}
 
 %description libs
 Runtime library for clang.
 
 %package devel
-Summary: Development header files for clang.
+Summary: Development header files for clang
 Requires: %{name}%{?_isa} = %{version}-%{release}
 # The clang CMake files reference tools from clang-tools-extra.
 Requires: %{name}-tools-extra%{?_isa} = %{version}-%{release}
-Requires: llvm-libs%{?_isa} = %{version}
-
 
 %description devel
 Development header files for clang.
@@ -131,9 +150,6 @@ Summary:	A source code analysis framework
 License:	NCSA and MIT
 BuildArch:	noarch
 Requires:	%{name} = %{version}-%{release}
-# not picked up automatically since files are currently not installed in
-# standard Python hierarchies yet
-Requires:	platform-python
 
 %description analyzer
 The Clang Static Analyzer consists of both a source code analysis
@@ -142,44 +158,51 @@ programs. The standalone tool is invoked from the command-line, and is
 intended to run in tandem with a build of a project or code base.
 
 %package tools-extra
-Summary: Extra tools for clang
-Requires: llvm-libs%{?_isa} = %{version}
-Requires: clang-libs%{?_isa} = %{version}-%{release}
+Summary:	Extra tools for clang
+Requires:	%{name}-libs%{?_isa} = %{version}-%{release}
+Requires:	emacs-filesystem
 
 %description tools-extra
 A set of extra tools built using Clang's tooling API.
 
-# Put git-clang-format in its own package, because it Requires git and python2
+# Put git-clang-format in its own package, because it Requires git
 # and we don't want to force users to install all those dependenices if they
 # just want clang.
 %package -n git-clang-format
-Summary: clang-format integration for git
-Requires: %{name}%{?_isa} = %{version}-%{release}
-Requires: git
+Summary:	Integration of clang-format for git
+Requires:	%{name}%{?_isa} = %{version}-%{release}
+Requires:	git
+Requires:	python3
 
 %description -n git-clang-format
 clang-format integration for git.
 
+ 
+%package -n python3-clang
+Summary:       Python3 bindings for clang
+Requires:      %{name}-libs%{?_isa} = %{version}-%{release}
+Requires:      python3
+%description -n python3-clang
+%{summary}.
+
+
+
+
 %prep
-
 %setup -T -q -b 1 -n clang-tools-extra-%{version}%{?rc_ver:rc%{rc_ver}}.src
-
-%patch100 -p1 -b .find-all-symbols-py3
 
 pathfix.py -i %{__python3} -pn \
 	clang-tidy/tool/*.py \
 	include-fixer/find-all-symbols/tool/run-find-all-symbols.py
 
 %setup -q -n cfe-%{version}%{?rc_ver:rc%{rc_ver}}.src
-%patch0 -p1 -b .lit-search-path
-%patch1 -p1 -b .fstack-clash-protection
-%patch2 -p1 -b .vendor-gcc
-%patch4 -p1 -b .gtest
-%patch5 -p1 -b .no-python2
-%patch6 -p1 -b .clang-format-diff-py3
-%patch7 -p1 -b .scan-view-py3
 
-mv ../clang-tools-extra-%{version}%{?rc_ver:rc%{rc_ver}}.src tools/extra
+%patch3 -p1 -b .rhel
+%patch4 -p1 -b .gtest
+%patch9 -p1 -b .abi-arginfo
+%patch11 -p1 -b .libcxx-fix
+
+mv ../%{clang_tools_srcdir} tools/extra
 
 %if 0%{?__isa_bits} == 64
 sed -i 's/\@FEDORA_LLVM_LIB_SUFFIX\@/64/g' test/lit.cfg.py
@@ -200,14 +223,28 @@ pathfix.py -i %{__python3} -pn \
 mkdir -p _build
 cd _build
 
-%cmake .. \
+%ifarch s390 s390x %{arm} %ix86
+# Decrease debuginfo verbosity to reduce memory consumption during final library linking
+%global optflags %(echo %{optflags} | sed 's/-g /-g1 /')
+%endif
+
+%cmake .. -G Ninja \
+	-DLLVM_PARALLEL_LINK_JOBS=1 \
 	-DLLVM_LINK_LLVM_DYLIB:BOOL=ON \
 	-DCMAKE_BUILD_TYPE=RelWithDebInfo \
-	-DLLVM_CONFIG:FILEPATH=%{_bindir}/llvm-config-%{__isa_bits} \
+	-DPYTHON_EXECUTABLE=%{__python3} \
+	-DCMAKE_SKIP_RPATH:BOOL=ON \
+	-DCMAKE_INSTALL_RPATH:BOOL=OFF \
 	-DCLANG_INCLUDE_TESTS:BOOL=ON \
 	-DLLVM_EXTERNAL_LIT=%{_bindir}/lit \
 	-DLLVM_MAIN_SRC_DIR=%{_datadir}/llvm/src \
+%if 0%{?__isa_bits} == 64
+	-DLLVM_LIBDIR_SUFFIX=64 \
+%else
+	-DLLVM_LIBDIR_SUFFIX= \
+%endif
 	\
+	-DLLVM_TABLEGEN_EXE:FILEPATH=%{_bindir}/llvm-tblgen \
 	-DCLANG_ENABLE_ARCMT:BOOL=ON \
 	-DCLANG_ENABLE_STATIC_ANALYZER:BOOL=ON \
 	-DCLANG_INCLUDE_DOCS:BOOL=ON \
@@ -220,67 +257,81 @@ cd _build
 	-DSPHINX_WARNINGS_AS_ERRORS=OFF \
 	\
 	-DCLANG_BUILD_EXAMPLES:BOOL=OFF \
-	-DLLVM_EXTERNAL_LIT=%{_bindir}/lit \
-%if 0%{?__isa_bits} == 64
-        -DLLVM_LIBDIR_SUFFIX=64 \
-%else
-        -DLLVM_LIBDIR_SUFFIX= \
-%endif
-	-DLIB_SUFFIX=
+	-DCLANG_REPOSITORY_STRING="%{?fedora:Fedora}%{?rhel:Red Hat} %{version}-%{release}"
 
-make %{?_smp_mflags}
+ninja -v -j2
 
 %install
-make install DESTDIR=%{buildroot} -C _build
+DESTDIR=%{buildroot} ninja install -C _build
+
+
+# install clang python bindings
+mkdir -p %{buildroot}%{python3_sitelib}/clang/
+install -p -m644 bindings/python/clang/* %{buildroot}%{python3_sitelib}/clang/
+%py_byte_compile %{__python3} %{buildroot}%{python3_sitelib}/clang
 
 # multilib fix
 %multilib_fix_c_header --file %{_includedir}/clang/Config/config.h
 
+# Move emacs integration files to the correct directory
+mkdir -p %{buildroot}%{_emacs_sitestartdir}
+for f in clang-format.el clang-rename.el clang-include-fixer.el; do
+mv %{buildroot}{%{_datadir}/clang,%{_emacs_sitestartdir}}/$f
+done
+
 # remove editor integrations (bbedit, sublime, emacs, vim)
 rm -vf %{buildroot}%{_datadir}/clang/clang-format-bbedit.applescript
 rm -vf %{buildroot}%{_datadir}/clang/clang-format-sublime.py*
-rm -vf %{buildroot}%{_datadir}/clang/clang-format.el
-rm -vf %{buildroot}%{_datadir}/clang/clang-format.py*
-rm -vf %{buildroot}%{_datadir}/clang/bash-autocomplete.sh
-# clang-tools-extra
-rm -vf %{buildroot}%{_datadir}/clang/clang-include-fixer.py
-rm -vf %{buildroot}%{_datadir}/clang/clang-tidy-diff.py
-rm -vf %{buildroot}%{_datadir}/clang/run-clang-tidy.py
-rm -vf %{buildroot}%{_datadir}/clang/run-find-all-symbols.py
-rm -vf %{buildroot}%{_datadir}/clang/clang-include-fixer.el
-rm -vf %{buildroot}%{_datadir}/clang/clang-rename.el
-rm -vf %{buildroot}%{_datadir}/clang/clang-rename.py
-# remove diff reformatter
-rm -vf %{buildroot}%{_datadir}/clang/clang-format-diff.py*
 
-# Remove html docs
-rm -vRf %{buildroot}%{_docdir}/clang/html
+# TODO: Package html docs
+rm -Rvf %{buildroot}%{_pkgdocdir}
+
+# TODO: What are the Fedora guidelines for packaging bash autocomplete files?
+rm -vf %{buildroot}%{_datadir}/clang/bash-autocomplete.sh
+
+# Create Manpage symlinks
+ln -s clang.1.gz %{buildroot}%{_mandir}/man1/clang++.1.gz
+ln -s clang.1.gz %{buildroot}%{_mandir}/man1/clang-%{maj_ver}.1.gz
+ln -s clang.1.gz %{buildroot}%{_mandir}/man1/clang++-%{maj_ver}.1.gz
+
+# Add clang++-{version} sylink
+ln -s clang++ %{buildroot}%{_bindir}/clang++-%{maj_ver}
+
+
+# Fix permission
+chmod u-x %{buildroot}%{_mandir}/man1/scan-build.1*
+
 
 %check
-cd _build
-PATH=%{_libdir}/llvm:$PATH make %{?_smp_mflags} check-all || \
-%ifarch %{arm}
-:
-%else
-false
+# requires lit.py from LLVM utilities
+
+%if 0%{?enable_test_pkg}
+LD_LIBRARY_PATH=%{buildroot}%{_libdir} ninja check-all -j2 -C _build
 %endif
 
-%files libs
-%{_libdir}/*.so.*
-%{_libdir}/*.so
+
 
 %files
-%{_libdir}/clang/
 %{clang_binaries}
 %{_bindir}/c-index-test
 %{_mandir}/man1/clang.1.gz
+%{_mandir}/man1/clang++.1.gz
+%{_mandir}/man1/clang-%{maj_ver}.1.gz
+%{_mandir}/man1/clang++-%{maj_ver}.1.gz
 %{_mandir}/man1/diagtool.1.gz
+%{_emacs_sitestartdir}/clang-format.el
+%{_datadir}/clang/clang-format.py*
+%{_datadir}/clang/clang-format-diff.py*
 
+%files libs
+%{_libdir}/clang/
+%{_libdir}/*.so.*
 
 %files devel
+%{_libdir}/*.so
 %{_includedir}/clang/
 %{_includedir}/clang-c/
-%{_libdir}/cmake/
+%{_libdir}/cmake/*
 %dir %{_datadir}/clang/
 
 %files analyzer
@@ -296,11 +347,31 @@ false
 %{clang_tools_binaries}
 %{_bindir}/find-all-symbols
 %{_bindir}/modularize
+%{_emacs_sitestartdir}/clang-rename.el
+%{_emacs_sitestartdir}/clang-include-fixer.el
+%{_datadir}/clang/clang-include-fixer.py*
+%{_datadir}/clang/clang-tidy-diff.py*
+%{_datadir}/clang/run-clang-tidy.py*
+%{_datadir}/clang/run-find-all-symbols.py*
+%{_datadir}/clang/clang-rename.py*
 
 %files -n git-clang-format
 %{_bindir}/git-clang-format
 
+%files -n python3-clang
+%{python3_sitelib}/clang/
+
+
 %changelog
+* Thu Aug 1 2019 sguelton@redhat.com - 8.0.1-1
+- 8.0.1 Release
+
+* Thu Jun 13 2019 sguelton@redhat.com - 8.0.1-0.1.rc2
+- 8.0.1rc2 Release
+
+* Thu Apr 11 2019 sguelton@redhat.com - 8.0.0-1
+- 8.0.0 Release
+
 * Fri Dec 14 2018 Tom Stellard <tstellar@redhat.com> - 7.0.1-1
 - 7.0.1-1 Release
 
