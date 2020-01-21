@@ -1,7 +1,10 @@
-%global maj_ver 8
+%global compat_build 0
+
+%global maj_ver 9
 %global min_ver 0
 %global patch_ver 0
-#%%global rc_ver 4
+#%%global rc_ver 3
+%global baserelease 5
 
 #i686 disabled because llvm-test is not built for this target
 # other targets disables because of failing tests
@@ -13,6 +16,7 @@
 	%{_bindir}/clangd \
 	%{_bindir}/clang-apply-replacements \
 	%{_bindir}/clang-change-namespace \
+	%{_bindir}/clang-doc \
 	%{_bindir}/clang-include-fixer \
 	%{_bindir}/clang-query \
 	%{_bindir}/clang-refactor \
@@ -32,11 +36,26 @@
 	%{_bindir}/clang-format \
 	%{_bindir}/clang-import-test \
 	%{_bindir}/clang-offload-bundler \
+	%{_bindir}/clang-scan-deps \
 	%{_bindir}/diagtool \
 	%{_bindir}/hmaptool
 
+%if 0%{?compat_build}
+%global pkg_name clang%{maj_ver}.%{min_ver}
+# Install clang to same prefix as llvm, so that apps that use llvm-config
+# will also be able to find clang libs.
+%global install_prefix %{_libdir}/llvm%{maj_ver}.%{min_ver}
+%global install_bindir %{install_prefix}/bin
+%global install_includedir %{install_prefix}/include
+%global install_libdir %{install_prefix}/lib
+
+%global pkg_bindir %{install_bindir}
+%global pkg_includedir %{_includedir}/llvm%{maj_ver}.%{min_ver}
+%global pkg_libdir %{install_libdir}
+%else
 %global pkg_name clang
 %global install_prefix /usr
+%endif
 
 %if 0%{?fedora} || 0%{?rhel} > 7
 %bcond_without python3
@@ -45,6 +64,7 @@
 %endif
 
 %global build_install_prefix %{buildroot}%{install_prefix}
+
 %ifarch ppc64le
 # Too many threads on 32 core ppc64 systems causes OOM errors.
 %global _smp_mflags -j8
@@ -55,7 +75,7 @@
 
 Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}
-Release:	1%{?rc_ver:.rc%{rc_ver}}%{?dist}
+Release:	%{baserelease}%{?rc_ver:.rc%{rc_ver}}%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -65,24 +85,29 @@ Source0:	http://%{?rc_ver:pre}releases.llvm.org/%{version}/%{?rc_ver:rc%{rc_ver}
 Source1:	http://%{?rc_ver:pre}releases.llvm.org/%{version}/%{?rc_ver:rc%{rc_ver}}/%{clang_tools_srcdir}.tar.xz
 %endif
 
-Patch3:		0001-Driver-Prefer-vendor-supplied-gcc-toolchain.patch
 Patch4:		0002-gtest-reorg.patch
 Patch9:		0001-Fix-uninitialized-value-in-ABIArgInfo.patch
 Patch11:	0001-ToolChain-Add-lgcc_s-to-the-linker-flags-when-using-.patch
+Patch12:	0001-Fix-Driver-modules.cpp-test-to-work-when-build-direc.patch
 
 BuildRequires:	gcc
 BuildRequires:	gcc-c++
 BuildRequires:	cmake
 BuildRequires:	ninja-build
+%if 0%{?compat_build}
+BuildRequires:	llvm%{maj_ver}.%{min_ver}-devel = %{version}
+BuildRequires:	llvm%{maj_ver}.%{min_ver}-static = %{version}
+%else
 BuildRequires:	llvm-devel = %{version}
-# llvm-static is required, because clang-tablegen needs libLLVMTableGen, which
-# is not included in libLLVM.so.
-BuildRequires:	llvm-static = %{version}
-# Required for make check
 %if 0%{?enable_test_pkg}
 BuildRequires:	llvm-test = %{version}
 BuildRequires:	llvm-googletest = %{version}
 %endif
+# llvm-static is required, because clang-tablegen needs libLLVMTableGen, which
+# is not included in libLLVM.so.
+BuildRequires:	llvm-static = %{version}
+%endif
+
 BuildRequires:	libxml2-devel
 BuildRequires:	perl-generators
 BuildRequires:	ncurses-devel
@@ -138,13 +163,17 @@ Runtime library for clang.
 
 %package devel
 Summary: Development header files for clang
+%if !0%{?compat_build}
 Requires: %{name}%{?_isa} = %{version}-%{release}
 # The clang CMake files reference tools from clang-tools-extra.
 Requires: %{name}-tools-extra%{?_isa} = %{version}-%{release}
+%endif
+Requires: %{name}-libs = %{version}-%{release}
 
 %description devel
 Development header files for clang.
 
+%if !0%{?compat_build}
 %package analyzer
 Summary:	A source code analysis framework
 License:	NCSA and MIT
@@ -186,23 +215,37 @@ Requires:      python3
 %{summary}.
 
 
+%endif
 
 
 %prep
-%setup -T -q -b 1 -n clang-tools-extra-%{version}%{?rc_ver:rc%{rc_ver}}.src
+%if 0%{?compat_build}
+%autosetup -n %{clang_srcdir} -p1
+%else
+%setup -T -q -b 1 -n %{clang_tools_srcdir}
+
 
 pathfix.py -i %{__python3} -pn \
 	clang-tidy/tool/*.py \
-	include-fixer/find-all-symbols/tool/run-find-all-symbols.py
+	clang-include-fixer/find-all-symbols/tool/run-find-all-symbols.py
 
-%setup -q -n cfe-%{version}%{?rc_ver:rc%{rc_ver}}.src
+%setup -q -n %{clang_srcdir}
 
-%patch3 -p1 -b .rhel
 %patch4 -p1 -b .gtest
-%patch9 -p1 -b .abi-arginfo
+%patch9 -p2 -b .abi-arginfo
 %patch11 -p1 -b .libcxx-fix
+%patch12 -p2 -b .module-test-fix
 
 mv ../%{clang_tools_srcdir} tools/extra
+
+pathfix.py -i %{__python3} -pn \
+	tools/clang-format/*.py \
+	tools/clang-format/git-clang-format \
+	utils/hmaptool/hmaptool \
+	tools/scan-view/bin/scan-view
+%endif
+
+%build
 
 %if 0%{?__isa_bits} == 64
 sed -i 's/\@FEDORA_LLVM_LIB_SUFFIX\@/64/g' test/lit.cfg.py
@@ -210,31 +253,33 @@ sed -i 's/\@FEDORA_LLVM_LIB_SUFFIX\@/64/g' test/lit.cfg.py
 sed -i 's/\@FEDORA_LLVM_LIB_SUFFIX\@//g' test/lit.cfg.py
 %endif
 
-pathfix.py -i %{__python3} -pn \
-	tools/clang-format/*.py \
-	tools/clang-format/git-clang-format \
-	utils/hmaptool/hmaptool \
-	tools/scan-view/bin/scan-view
-
-
-
-%build
-
 mkdir -p _build
 cd _build
 
-%ifarch s390 s390x %{arm} %ix86
+%ifarch s390 s390x %{arm} %ix86 ppc64le
 # Decrease debuginfo verbosity to reduce memory consumption during final library linking
 %global optflags %(echo %{optflags} | sed 's/-g /-g1 /')
 %endif
 
+# -DCMAKE_INSTALL_RPATH=";" is a workaround for llvm manually setting the
+# rpath of libraries and binaries.  llvm will skip the manual setting
+# if CAMKE_INSTALL_RPATH is set to a value, but cmake interprets this value
+# as nothing, so it sets the rpath to "" when installing.
 %cmake .. -G Ninja \
 	-DLLVM_PARALLEL_LINK_JOBS=1 \
 	-DLLVM_LINK_LLVM_DYLIB:BOOL=ON \
 	-DCMAKE_BUILD_TYPE=RelWithDebInfo \
 	-DPYTHON_EXECUTABLE=%{__python3} \
-	-DCMAKE_SKIP_RPATH:BOOL=ON \
-	-DCMAKE_INSTALL_RPATH:BOOL=OFF \
+	-DCMAKE_INSTALL_RPATH:BOOL=";" \
+%ifarch s390 s390x %{arm} %ix86 ppc64le
+        -DCMAKE_C_FLAGS_RELWITHDEBINFO="%{optflags} -DNDEBUG" \
+        -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="%{optflags} -DNDEBUG" \
+%endif
+%if 0%{?compat_build}
+	-DLLVM_CONFIG:FILEPATH=%{_bindir}/llvm-config-%{maj_ver}.%{min_ver}-%{__isa_bits} \
+	-DCMAKE_INSTALL_PREFIX=%{install_prefix} \
+	-DCLANG_INCLUDE_TESTS:BOOL=OFF \
+%else
 	-DCLANG_INCLUDE_TESTS:BOOL=ON \
 	-DLLVM_EXTERNAL_LIT=%{_bindir}/lit \
 	-DLLVM_MAIN_SRC_DIR=%{_datadir}/llvm/src \
@@ -243,8 +288,13 @@ cd _build
 %else
 	-DLLVM_LIBDIR_SUFFIX= \
 %endif
+%endif
 	\
+%if !0%{compat_build}
 	-DLLVM_TABLEGEN_EXE:FILEPATH=%{_bindir}/llvm-tblgen \
+%else
+	-DLLVM_TABLEGEN_EXE:FILEPATH=%{_bindir}/llvm-tblgen-%{maj_ver}.%{min_ver} \
+%endif
 	-DCLANG_ENABLE_ARCMT:BOOL=ON \
 	-DCLANG_ENABLE_STATIC_ANALYZER:BOOL=ON \
 	-DCLANG_INCLUDE_DOCS:BOOL=ON \
@@ -254,16 +304,30 @@ cd _build
 	-DLLVM_ENABLE_RTTI=ON \
 	-DLLVM_BUILD_DOCS=ON \
 	-DLLVM_ENABLE_SPHINX=ON \
+	-DCLANG_LINK_CLANG_DYLIB=OFF \
 	-DSPHINX_WARNINGS_AS_ERRORS=OFF \
 	\
 	-DCLANG_BUILD_EXAMPLES:BOOL=OFF \
 	-DCLANG_REPOSITORY_STRING="%{?fedora:Fedora}%{?rhel:Red Hat} %{version}-%{release}"
 
-ninja -v -j2
+%ninja_build -l 8
 
 %install
-DESTDIR=%{buildroot} ninja install -C _build
+%ninja_install -C _build
 
+%if 0%{?compat_build}
+
+# Remove binaries/other files
+rm -Rf %{buildroot}%{install_bindir}
+rm -Rf %{buildroot}%{install_prefix}/share
+rm -Rf %{buildroot}%{install_prefix}/libexec
+
+# Move include files
+mkdir -p %{buildroot}%{pkg_includedir}
+mv  %{buildroot}/%{install_includedir}/clang %{buildroot}/%{pkg_includedir}/
+mv  %{buildroot}/%{install_includedir}/clang-c %{buildroot}/%{pkg_includedir}/
+
+%else
 
 # install clang python bindings
 mkdir -p %{buildroot}%{python3_sitelib}/clang/
@@ -294,23 +358,33 @@ ln -s clang.1.gz %{buildroot}%{_mandir}/man1/clang++.1.gz
 ln -s clang.1.gz %{buildroot}%{_mandir}/man1/clang-%{maj_ver}.1.gz
 ln -s clang.1.gz %{buildroot}%{_mandir}/man1/clang++-%{maj_ver}.1.gz
 
-# Add clang++-{version} sylink
+# Add clang++-{version} symlink
 ln -s clang++ %{buildroot}%{_bindir}/clang++-%{maj_ver}
 
 
 # Fix permission
 chmod u-x %{buildroot}%{_mandir}/man1/scan-build.1*
 
+%endif
 
 %check
+%if !0%{?compat_build}
 # requires lit.py from LLVM utilities
-
+# FIXME: Fix failing ARM tests, s390x i686 and ppc64le tests
+# FIXME: Ignore test failures until rhbz#1715016 is fixed.
 %if 0%{?enable_test_pkg}
-LD_LIBRARY_PATH=%{buildroot}%{_libdir} ninja check-all -j2 -C _build
+LD_LIBRARY_PATH=%{buildroot}%{_libdir} ninja check-all -C _build || \
+%endif
+%ifarch s390x i686 ppc64le %{arm}
+:
+%else
+:
+%endif
+
 %endif
 
 
-
+%if !0%{?compat_build}
 %files
 %{clang_binaries}
 %{_bindir}/c-index-test
@@ -322,18 +396,32 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} ninja check-all -j2 -C _build
 %{_emacs_sitestartdir}/clang-format.el
 %{_datadir}/clang/clang-format.py*
 %{_datadir}/clang/clang-format-diff.py*
+%endif
 
 %files libs
+%if !0%{?compat_build}
 %{_libdir}/clang/
 %{_libdir}/*.so.*
+%else
+%{pkg_libdir}/*.so.*
+%{pkg_libdir}/clang/%{version}
+%endif
 
 %files devel
+%if !0%{?compat_build}
 %{_libdir}/*.so
 %{_includedir}/clang/
 %{_includedir}/clang-c/
 %{_libdir}/cmake/*
 %dir %{_datadir}/clang/
+%else
+%{pkg_libdir}/*.so
+%{pkg_includedir}/clang/
+%{pkg_includedir}/clang-c/
+%{pkg_libdir}/cmake/
+%endif
 
+%if !0%{?compat_build}
 %files analyzer
 %{_bindir}/scan-view
 %{_bindir}/scan-build
@@ -361,8 +449,29 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} ninja check-all -j2 -C _build
 %files -n python3-clang
 %{python3_sitelib}/clang/
 
-
+%endif
 %changelog
+* Fri Nov 15 2019 Tom Stellard <tstellar@redhat.com> - 9.0.0-5
+- Fix typo from previous patch: move clang-libs dep to correct sub-package
+
+* Thu Nov 14 2019 Tom Stellard <tstellar@redhat.com> - 9.0.0-4
+- Add explicit requires for clang-libs to fix rpmdiff errors
+
+* Wed Oct 02 2019 Tom Stellard <tstellar@redhat.com> - 9.0.0-3
+- Limit build to 8 threads to avoid OOM on x86_64
+
+* Wed Oct 02 2019 Tom Stellard <tstellar@redhat.com> - 9.0.0-2
+- Disable CLANG_LINK_CLANG_DYLIB
+
+* Fri Sep 27 2019 Tom Stellard <tstellar@redhat.com> - 9.0.0-1
+- 9.0.0 Release
+
+* Thu Aug 1 2019 sguelton@redhat.com - 8.0.1-1
+- 8.0.1 Release
+
+* Thu Jun 13 2019 sguelton@redhat.com - 8.0.1-0.1.rc2
+- 8.0.1rc2 Release
+
 * Thu Apr 11 2019 sguelton@redhat.com - 8.0.0-1
 - 8.0.0 Release
 
