@@ -2,7 +2,7 @@
 
 %global maj_ver 10
 %global min_ver 0
-%global patch_ver 0
+%global patch_ver 1
 #%%global rc_ver 6
 %global baserelease 1
 
@@ -478,6 +478,9 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} ninja check-all -C _build || \
 
 %endif
 %changelog
+* Fri Jul 24 2020 sguelton@redhat.com - 10.0.1-1
+- 10.0.1 release
+
 * Thu Apr 9 2020 sguelton@redhat.com - 10.0.0-1
 - 10.0.0 final
 
