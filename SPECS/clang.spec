@@ -69,7 +69,7 @@
 
 Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}%{?rc_ver:~rc%{rc_ver}}
-Release:	1.2%{?dist}
+Release:	1.3%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -538,6 +538,9 @@ false
 
 %endif
 %changelog
+* Wed May 12 2021 Davide Cavalca <dcavalca@fb.com> - 12.0.0-1.3
+- Rebuild for llvm-12.0.0-6.3
+
 * Sun May 09 2021 Davide Cavalca <dcavalca@fb.com> - 12.0.0-1.2
 - Rebuild for llvm-12.0.0-6.2
 
