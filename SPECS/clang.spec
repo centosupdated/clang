@@ -2,7 +2,7 @@
 
 %global maj_ver 12
 %global min_ver 0
-%global patch_ver 0
+%global patch_ver 1
 #%%global rc_ver 5
 
 %global clang_tools_binaries \
@@ -86,12 +86,13 @@ Patch0:     0001-PATCH-clang-Reorganize-gtest-integration.patch
 Patch1:     0002-PATCH-clang-Make-funwind-tables-the-default-on-all-a.patch
 Patch2:     0003-PATCH-clang-Don-t-install-static-libraries.patch
 Patch3:     0004-PATCH-clang-Prefer-gcc-toolchains-with-libgcc_s.so-w.patch
-Patch4:     0005-PATCH-clang-Partially-Revert-scan-view-Remove-Report.patch
 Patch5:     0006-PATCH-clang-Allow-__ieee128-as-an-alias-to-__float12.patch
 
 # Patches for clang-tools-extra
 %if !0%{?compat_build}
-Patch201:	0001-PATCH-clang-tools-extra-Make-clangd-CompletionModel-.patch
+%ifarch ix86
+Patch201    clangd-tests.patch
+%endif
 %endif
 
 BuildRequires:	gcc
@@ -540,6 +541,9 @@ false
 
 %endif
 %changelog
+* Fri Jul 16 2021 sguelton@redhat.com - 12.0.1-1
+- 12.0.1 release
+
 * Thu May 6 2021 sguelton@redhat.com - 12.0.0-1
 - 12.0.0 release
 
