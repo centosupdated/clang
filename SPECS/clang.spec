@@ -68,7 +68,7 @@
 
 Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}%{?rc_ver:~rc%{rc_ver}}
-Release:	1%{?dist}
+Release:	2%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -541,6 +541,9 @@ false
 
 %endif
 %changelog
+* Fri Sep 17 2021 Tom Stellard <tstellar@redhat.com> - 12.0.1-2
+- Only enable -funwind-tables by default on some arches
+
 * Fri Jul 16 2021 sguelton@redhat.com - 12.0.1-1
 - 12.0.1 release
 
