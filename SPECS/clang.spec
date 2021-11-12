@@ -68,7 +68,7 @@
 
 Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}%{?rc_ver:~rc%{rc_ver}}
-Release:	3%{?dist}
+Release:	4%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -548,6 +548,9 @@ false
 
 %endif
 %changelog
+* Wed Nov 10 2021 sguelton@redhat.com - 12.0.1-4
+- Trojan source clang-tidy patchset fix
+
 * Thu Nov 4 2021 sguelton@redhat.com - 12.0.1-3
 - Trojan source clang-tidy patchset
 
