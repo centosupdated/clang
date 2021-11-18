@@ -68,7 +68,7 @@
 
 Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}%{?rc_ver:~rc%{rc_ver}}
-Release:	2%{?dist}
+Release:	4%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -94,6 +94,13 @@ Patch5:     0006-PATCH-clang-Allow-__ieee128-as-an-alias-to-__float12.patch
 Patch201    clangd-tests.patch
 %endif
 %endif
+
+Patch202:   0001-Confusable-identifiers-detection.patch
+Patch203:   0002-Misleading-bidirectional-detection.patch
+Patch204:   0003-Misleading-unicode-identifier-detection-pass.patch
+
+
+# Not Upstream
 
 BuildRequires:	gcc
 BuildRequires:	gcc-c++
@@ -541,6 +548,12 @@ false
 
 %endif
 %changelog
+* Wed Nov 10 2021 sguelton@redhat.com - 12.0.1-4
+- Trojan source clang-tidy patchset fix
+
+* Thu Nov 4 2021 sguelton@redhat.com - 12.0.1-3
+- Trojan source clang-tidy patchset
+
 * Fri Sep 17 2021 Tom Stellard <tstellar@redhat.com> - 12.0.1-2
 - Only enable -funwind-tables by default on some arches
 
