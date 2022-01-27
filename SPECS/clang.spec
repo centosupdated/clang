@@ -78,7 +78,7 @@
 
 Name:		%pkg_name
 Version:	%{maj_ver}.%{min_ver}.%{patch_ver}%{?rc_ver:~rc%{rc_ver}}
-Release:	2%{?dist}
+Release:	3%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -109,6 +109,10 @@ Patch5:     0001-PATCH-clang-Fix-scan-build-py-executable-lookup-path.patch
 Patch201    clangd-tests.patch
 %endif
 %endif
+
+Patch202:   0001-Confusable-identifiers-detection.patch
+Patch203:   0002-Misleading-bidirectional-detection.patch
+Patch204:   0003-Misleading-unicode-identifier-detection-pass.patch
 
 BuildRequires:	gcc
 BuildRequires:	gcc-c++
@@ -583,6 +587,9 @@ false
 
 %endif
 %changelog
+* Fri Jan 21 2022 Serge Guelton - 13.0.0-3
+- Backport bidi patches
+
 * Fri Oct 22 2021 Tom Stellard <tstellar@redhat.com> - 13.0.0-2
 - Don't emit unwind tables for bpf
 
