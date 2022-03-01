@@ -3,7 +3,7 @@
 
 %global maj_ver 13
 %global min_ver 0
-%global patch_ver 0
+%global patch_ver 1
 #global rc_ver 4
 %global clang_version %{maj_ver}.%{min_ver}.%{patch_ver}
 
@@ -62,7 +62,7 @@
 %bcond_with python3
 %endif
 
-%bcond_without bundle_compat_lib
+%bcond_with bundle_compat_lib
 
 %if %{with bundle_compat_lib}
 %global compat_maj_ver 12
@@ -86,7 +86,7 @@
 
 Name:		%pkg_name
 Version:	%{clang_version}%{?rc_ver:~rc%{rc_ver}}
-Release:	2%{?dist}
+Release:	1%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -113,6 +113,11 @@ Patch2:     0003-PATCH-clang-Don-t-install-static-libraries.patch
 Patch3:     0001-Driver-Add-a-gcc-equivalent-triple-to-the-list-of-tr.patch
 Patch4:     0001-cmake-Allow-shared-libraries-to-customize-the-soname.patch
 Patch5:     0001-PATCH-clang-Fix-scan-build-py-executable-lookup-path.patch
+
+# Patches for clang-tools
+Patch201:   0001-Confusable-identifiers-detection.patch
+Patch202:   0002-Misleading-bidirectional-detection.patch
+Patch203:   0003-Misleading-unicode-identifier-detection-pass.patch
 
 BuildRequires:	gcc
 BuildRequires:	gcc-c++
@@ -633,6 +638,12 @@ false
 
 %endif
 %changelog
+* Thu Feb 03 2022 Tom Stellard <tstellar@redhat.com> - 13.0.1-1
+- 13.0.1 Release
+
+* Fri Jan 21 2022 Serge Guelton - 13.0.0-3
+- Backport bidi patches
+
 * Wed Nov 03 2021 Timm Bäder <tbaeder@redhat.com> - 13.0.0-2
 - Ship libclang-cpp.so.12 as well
 
