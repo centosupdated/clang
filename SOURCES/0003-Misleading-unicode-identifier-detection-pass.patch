@@ -1,32 +1,49 @@
-From d214ffa5e0bea78f85f61e96dc1071e4ed4ac69f Mon Sep 17 00:00:00 2001
+From dbfbbab65139552549604931dfa2759c9aa392de Mon Sep 17 00:00:00 2001
 From: serge-sans-paille <sguelton@redhat.com>
 Date: Fri, 15 Oct 2021 15:18:52 +0200
 Subject: [PATCH 3/3] Misleading unicode identifier detection pass
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
 Detect when an identifier contains some Right-To-Left characters.
 This pass relates to https://trojansource.codes/
+
+Example of misleading source:
+
+    short int א = (short int)0;
+    short int ג = (short int)12345;
+
+    int main() {
+      int א = ג; // a local variable, set to zero?
+      printf("ג is %d\n", ג);
+      printf("א is %d\n", א);
+    }
+
+This is a recommit of 299aa4dfa1d8c120648b1404b481d858b76c8173 with missing
+option registration fixed.
 
 Differential Revision: https://reviews.llvm.org/D112914
 ---
  clang-tools-extra/clang-tidy/misc/CMakeLists.txt   |   1 +
  .../clang-tidy/misc/MiscTidyModule.cpp             |   3 +
- .../clang-tidy/misc/MisleadingIdentifier.cpp       | 163 +++++++++++++++++++++
+ .../clang-tidy/misc/MisleadingIdentifier.cpp       | 166 +++++++++++++++++++++
  .../clang-tidy/misc/MisleadingIdentifier.h         |  31 ++++
- clang-tools-extra/docs/ReleaseNotes.rst            |   9 ++
+ clang-tools-extra/docs/ReleaseNotes.rst            |   4 +
  clang-tools-extra/docs/clang-tidy/checks/list.rst  |   1 +
  .../checks/misc-misleading-identifier.rst          |  23 +++
  .../checkers/misc-misleading-identifier.cpp        |  15 ++
- 8 files changed, 246 insertions(+)
+ 8 files changed, 244 insertions(+)
  create mode 100644 clang-tools-extra/clang-tidy/misc/MisleadingIdentifier.cpp
  create mode 100644 clang-tools-extra/clang-tidy/misc/MisleadingIdentifier.h
  create mode 100644 clang-tools-extra/docs/clang-tidy/checks/misc-misleading-identifier.rst
  create mode 100644 clang-tools-extra/test/clang-tidy/checkers/misc-misleading-identifier.cpp
 
 diff --git a/clang-tools-extra/clang-tidy/misc/CMakeLists.txt b/clang-tools-extra/clang-tidy/misc/CMakeLists.txt
-index d6bb718..1974245 100644
+index e6abac8..22d1659 100644
 --- a/clang-tools-extra/clang-tidy/misc/CMakeLists.txt
 +++ b/clang-tools-extra/clang-tidy/misc/CMakeLists.txt
-@@ -12,6 +12,7 @@ add_clang_library(clangTidyMiscModule
+@@ -17,6 +17,7 @@ add_clang_library(clangTidyMiscModule
    Homoglyph.cpp
    MiscTidyModule.cpp
    MisleadingBidirectional.cpp
@@ -57,10 +74,10 @@ index bb5fde2..b484db8 100644
          "misc-new-delete-overloads");
 diff --git a/clang-tools-extra/clang-tidy/misc/MisleadingIdentifier.cpp b/clang-tools-extra/clang-tidy/misc/MisleadingIdentifier.cpp
 new file mode 100644
-index 0000000..f9b3075
+index 0000000..4ddb8ba
 --- /dev/null
 +++ b/clang-tools-extra/clang-tidy/misc/MisleadingIdentifier.cpp
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,166 @@
 +//===--- MisleadingIdentifier.cpp - clang-tidy-----------------------------===//
 +//
 +// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
@@ -211,8 +228,11 @@ index 0000000..f9b3075
 +    const ast_matchers::MatchFinder::MatchResult &Result) {
 +  if (const auto *ND = Result.Nodes.getNodeAs<NamedDecl>("nameddecl")) {
 +    IdentifierInfo *II = ND->getIdentifier();
-+    if (II && hasRTLCharacters(II->getName()))
-+      diag(ND->getBeginLoc(), "identifier has right-to-left codepoints");
++    if (II) {
++      StringRef NDName = II->getName();
++      if (hasRTLCharacters(NDName))
++        diag(ND->getBeginLoc(), "identifier has right-to-left codepoints");
++    }
 +  }
 +}
 +
@@ -262,22 +282,10 @@ index 0000000..9580ae6
 +
 +#endif // LLVM_CLANG_TOOLS_EXTRA_CLANG_TIDY_MISC_MISLEADINGIDENTIFIERCHECK_H
 diff --git a/clang-tools-extra/docs/ReleaseNotes.rst b/clang-tools-extra/docs/ReleaseNotes.rst
-index 546d544..3f0ab3b 100644
+index 1eec7db..07977d0 100644
 --- a/clang-tools-extra/docs/ReleaseNotes.rst
 +++ b/clang-tools-extra/docs/ReleaseNotes.rst
-@@ -308,6 +308,11 @@ New checks
- - New :doc:`bugprone-signal-handler
-   <clang-tidy/checks/bugprone-signal-handler>` check.
- 
-+- New :doc:`readability-data-pointer <clang-tidy/checks/readability-data-pointer>` check.
-+
-+- New :doc:`concurrency-thread-canceltype-asynchronous
-+  <clang-tidy/checks/concurrency-thread-canceltype-asynchronous>` check.
-+
-   Finds functions registered as signal handlers that call non asynchronous-safe
-   functions.
- 
-@@ -331,6 +336,10 @@ New checks
+@@ -223,6 +223,10 @@ New checks
    Inspect string literal and comments for unterminated bidirectional Unicode
    characters.
  
@@ -289,10 +297,10 @@ index 546d544..3f0ab3b 100644
  ^^^^^^^^^^^^^^^^^
  
 diff --git a/clang-tools-extra/docs/clang-tidy/checks/list.rst b/clang-tools-extra/docs/clang-tidy/checks/list.rst
-index 977867d..9c0a5b0 100644
+index b118639..592d69b 100644
 --- a/clang-tools-extra/docs/clang-tidy/checks/list.rst
 +++ b/clang-tools-extra/docs/clang-tidy/checks/list.rst
-@@ -204,6 +204,7 @@ Clang-Tidy Checks
+@@ -209,6 +209,7 @@ Clang-Tidy Checks
     `misc-definitions-in-headers <misc-definitions-in-headers.html>`_, "Yes"
     `misc-homoglyph <misc-homoglyph.html>`_,
     `misc-misleading-bidirectional <misc-misleading-bidirectional.html>`_,
@@ -302,7 +310,7 @@ index 977867d..9c0a5b0 100644
     `misc-no-recursion <misc-no-recursion.html>`_,
 diff --git a/clang-tools-extra/docs/clang-tidy/checks/misc-misleading-identifier.rst b/clang-tools-extra/docs/clang-tidy/checks/misc-misleading-identifier.rst
 new file mode 100644
-index 0000000..7ccbc94
+index 0000000..8bd9999
 --- /dev/null
 +++ b/clang-tools-extra/docs/clang-tidy/checks/misc-misleading-identifier.rst
 @@ -0,0 +1,23 @@
