@@ -45,7 +45,7 @@
 
 Name:		%pkg_name
 Version:	%{clang_version}%{?rc_ver:~rc%{rc_ver}}
-Release:	1%{?dist}
+Release:	4%{?dist}
 Summary:	A C language family front-end for LLVM
 
 License:	NCSA
@@ -75,6 +75,7 @@ Patch4:     0001-cmake-Allow-shared-libraries-to-customize-the-soname.patch
 Patch5:     0001-Work-around-gcc-miscompile.patch
 Patch7:     0010-PATCH-clang-Produce-DWARF4-by-default.patch
 Patch8:     disable-recommonmark.patch
+Patch9:     0001-clang-Enforce-instantiation-of-constexpr-template-fu.patch
 
 # Patches for clang-tools-extra
 # See https://reviews.llvm.org/D120301
@@ -374,6 +375,7 @@ mv ../clang-%{compat_ver}.src ../clang
 	-DCLANG_INCLUDE_TESTS:BOOL=ON \
 	-DLLVM_EXTERNAL_CLANG_TOOLS_EXTRA_SOURCE_DIR=../%{clang_tools_srcdir} \
 	-DLLVM_EXTERNAL_LIT=%{_bindir}/lit \
+	-DLLVM_LIT_ARGS="-vv" \
 	-DLLVM_MAIN_SRC_DIR=%{_datadir}/llvm/src \
 %if 0%{?__isa_bits} == 64
 	-DLLVM_LIBDIR_SUFFIX=64 \
@@ -649,6 +651,16 @@ false
 
 %endif
 %changelog
+* Tue Dec 13 2022 Konrad Kleine <kkleine@redat.com> - 14.0.6-4
+- Bump release version
+
+* Fri Dec 09 2022 Timm Bäder <tbaeder@redhat.com> - 14.0.6-3
+- Print executed tests
+
+* Tue Dec 06 2022 Timm Bäder <tbaeder@redhat.com> - 14.0.6-2
+- Fix upstream bug llvm#55560
+- https://bugzilla.redhat.com/show_bug.cgi?id=2150854
+
 * Tue Jul 19 2022 Timm Bäder <tbaeder@redhat.com> - 14.0.6-1
 - Update to 14.0.6
 
