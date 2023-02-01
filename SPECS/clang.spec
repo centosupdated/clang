@@ -3,7 +3,7 @@
 
 %global maj_ver 15
 %global min_ver 0
-%global patch_ver 0
+%global patch_ver 7
 #global rc_ver 4
 %global clang_version %{maj_ver}.%{min_ver}.%{patch_ver}
 
@@ -607,6 +607,9 @@ false
 
 %endif
 %changelog
+* Thu Jan 19 2023 Tom Stellard <tstellar@redhat.com> - 15.0.7-1
+- Update to LLVM 15.0.7
+
 * Tue Sep 06 2022 Nikita Popov <npopov@redhat.com> - 15.0.0-1
 - Update to LLVM 15.0.0
 

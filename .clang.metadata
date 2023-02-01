@@ -1,3 +1,3 @@
-7b47dbb51bd2de28174d8425f4fe9523880bc7b8 SOURCES/clang-15.0.0.src.tar.xz
-65c804e2539753ab350a0960b378ce66bc57b0e9 SOURCES/clang-tools-extra-15.0.0.src.tar.xz
+7b4d1188cce1ce4ea1cf2ea362fba685c4aca34d SOURCES/clang-15.0.7.src.tar.xz
+752fe847136eff2dfbfcc8bbddfaa9319532d104 SOURCES/clang-tools-extra-15.0.7.src.tar.xz
 347bdd5ee6d6b93c9644c268511815912c0fb2dc SOURCES/release-keys.asc
